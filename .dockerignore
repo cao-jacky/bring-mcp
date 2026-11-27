@@ -1,0 +1,11 @@
+.git
+.github
+.cursor
+node_modules
+build
+coverage
+assets
+*.log
+.env
+.env.*
+docker-compose*.yml

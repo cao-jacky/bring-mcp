@@ -38,6 +38,7 @@
     "bring-mcp": "build/src/index.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.0.0",
     "bring-shopping": "^2.0.1",
     "dotenv": "^18.0.3",

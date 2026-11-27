@@ -38,6 +38,69 @@ This is the recommended and most portable configuration. It ensures you always u
 
 ---
 
+## 🐳 Docker over HTTP (Hermes Agent, Portainer)
+
+For MCP clients that cannot spawn a local process (for example Hermes Agent running in its own container), the server can also serve MCP over HTTP. The included `Dockerfile` and `docker-compose.yml` set that up. Desktop clients should keep using stdio as shown above.
+
+In HTTP mode the server:
+
+- serves MCP at `http://bring-mcp:3000/mcp`, for both 2025-era clients (stateless Streamable HTTP) and the 2026-07-28 protocol;
+- requires `Authorization: Bearer <token>` on every MCP request, and refuses to start without a token of at least 32 characters;
+- rejects any request that carries an `Origin` header (browsers always send one; server-side MCP clients do not);
+- answers `GET /health` without auth, for the container health check;
+- publishes no host port: clients reach it over a shared Docker network.
+
+### Deploy with Portainer
+
+1. Generate a token: `openssl rand -hex 32`.
+2. Find the Docker network your Hermes container is on. This is the _Docker_ network name, which is project-prefixed (`hermes_hermes-net`, not `hermes-net`):
+
+   ```bash
+   docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' hermes
+   ```
+
+3. In Portainer: **Stacks → Add stack → Repository**, point it at this repository (branch `main`, compose path `docker-compose.yml`). Portainer builds the image from the repo; no registry is needed.
+4. Set these stack environment variables:
+
+   | Variable                 | Value                                             |
+   | ------------------------ | ------------------------------------------------- |
+   | `BRING_EMAIL`            | your Bring! login email                           |
+   | `BRING_PASSWORD`         | your Bring! password                              |
+   | `BRING_MCP_AUTH_TOKEN`   | the token from step 1                             |
+   | `AGENT_NETWORK`          | the network from step 2, e.g. `hermes_hermes-net` |
+   | `AGENT_NETWORK_EXTERNAL` | `true` (join that network rather than create one) |
+
+5. Deploy. The container should turn healthy within about 10 seconds.
+
+The same works from a shell with a `.env` file (see `.env.example`): `docker compose up -d --build`.
+
+### Register with Hermes Agent
+
+Add to `~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  bring:
+    url: 'http://bring-mcp:3000/mcp'
+    headers:
+      Authorization: 'Bearer ${BRING_MCP_AUTH_TOKEN}'
+```
+
+Put `BRING_MCP_AUTH_TOKEN=<the same token>` in `~/.hermes/.env` so it stays out of the config file, then run `/reload-mcp` in a Hermes chat (or restart Hermes). The tools appear prefixed by the server name, for example `mcp_bring_loadLists`.
+
+`[Errno -2] Name or service not known` means the two containers do not share a user-defined network; check `AGENT_NETWORK` and `AGENT_NETWORK_EXTERNAL=true`. A `401` means the token in Hermes does not match `BRING_MCP_AUTH_TOKEN`.
+
+### Running HTTP mode without Docker
+
+```bash
+npm run build
+MCP_TRANSPORT=http MCP_AUTH_TOKEN=$(openssl rand -hex 32) node build/src/index.js
+```
+
+`MCP_HTTP_HOST` defaults to `127.0.0.1` and `MCP_HTTP_PORT` to `3000`.
+
+---
+
 ## 💬 Using with ChatGPT via OpenAI Secure MCP Tunnel
 
 [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) lets ChatGPT reach this STDIO server without exposing it through a public endpoint. The tunnel client itself is provided as a downloadable binary, while `bring-mcp` can still be launched through `npx` without a local checkout or installation.
