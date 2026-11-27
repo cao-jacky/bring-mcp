@@ -5,6 +5,7 @@ import { registerTool } from '../registerTool.js';
 import {
   listUuidParam,
   itemIdParam,
+  itemUuidParam,
   itemNameParam,
   itemSpecificationParam,
   itemImageDataParam,
@@ -143,7 +144,7 @@ export function registerItemTools(server: McpServer, bc: BringService) {
   });
 
   const saveItemImageParams = z.object({
-    ...itemIdParam,
+    ...itemUuidParam,
     ...itemImageDataParam,
   });
   registerTool({
@@ -151,7 +152,8 @@ export function registerItemTools(server: McpServer, bc: BringService) {
     bc,
     name: 'saveItemImage',
     title: 'Save Shopping Item Image',
-    description: 'Save an image for an item. Provide the image as base64-encoded data (maximum decoded size: 5 MiB).',
+    description:
+      'Save an image for an item, identified by its UUID from getItemsDetails. Provide the image as base64-encoded data (maximum decoded size: 5 MiB).',
     inputSchema: saveItemImageParams,
     outputSchema: imageMutationOutputSchema,
     actionFn: async (args, bc) => {
@@ -167,14 +169,14 @@ export function registerItemTools(server: McpServer, bc: BringService) {
   });
 
   const removeItemImageParams = z.object({
-    ...itemIdParam,
+    ...itemUuidParam,
   });
   registerTool({
     server,
     bc,
     name: 'removeItemImage',
     title: 'Remove Shopping Item Image',
-    description: 'Remove an image from an item on a shopping list.',
+    description: 'Remove an image from an item on a shopping list, identified by its UUID from getItemsDetails.',
     inputSchema: removeItemImageParams,
     outputSchema: imageMutationOutputSchema,
     actionFn: async (args, bc) => {

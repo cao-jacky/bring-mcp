@@ -34,6 +34,8 @@ To use this server in Claude Desktop via `npx`, insert the following into your `
 
 This is the recommended and most portable configuration. It ensures you always use the latest version published to npm without needing local installation.
 
+> 🔒 **Pinning a version:** `@latest` runs whatever was most recently published, with your Bring! password in its environment. For a more predictable setup, pin an exact version you have reviewed (for example `"bring-mcp@1.1.10"`) and update it deliberately.
+
 ---
 
 ## 💬 Using with ChatGPT via OpenAI Secure MCP Tunnel

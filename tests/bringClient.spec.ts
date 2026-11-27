@@ -27,6 +27,8 @@ jest.mock('bring-shopping', () => {
   }));
 });
 
+const ITEM_UUID = '3f2b8c1e-9a4d-4e6b-8c2a-1d5e7f9a0b3c';
+
 let sentBodies: string[] = [];
 
 describe('BringClient functionality', () => {
@@ -118,17 +120,70 @@ describe('BringClient functionality', () => {
     mockSaveItemImage.mockResolvedValue({ imageUrl: 'https://example.test/image.jpg' });
     const bc = new BringClient();
 
-    await bc.saveItemImage('item-uuid', 'aW1hZ2U=');
+    await bc.saveItemImage(ITEM_UUID, 'aW1hZ2U=');
 
-    expect(mockSaveItemImage).toHaveBeenCalledWith('item-uuid', { imageData: 'aW1hZ2U=' });
+    expect(mockSaveItemImage).toHaveBeenCalledWith(ITEM_UUID, { imageData: 'aW1hZ2U=' });
   });
 
   test('removeItemImage sends only the item UUID', async () => {
     mockRemoveItemImage.mockResolvedValue('');
     const bc = new BringClient();
 
-    await bc.removeItemImage('item-uuid');
+    await bc.removeItemImage(ITEM_UUID);
 
-    expect(mockRemoveItemImage).toHaveBeenCalledWith('item-uuid');
+    expect(mockRemoveItemImage).toHaveBeenCalledWith(ITEM_UUID);
+  });
+
+  test('image calls refuse anything that is not a UUID before touching the API', async () => {
+    const bc = new BringClient();
+
+    await expect(bc.saveItemImage('../../bringusers/abc', 'aW1hZ2U=')).rejects.toThrow('Invalid item UUID');
+    await expect(bc.removeItemImage(`${ITEM_UUID}?x=1`)).rejects.toThrow('Invalid item UUID');
+
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockSaveItemImage).not.toHaveBeenCalled();
+    expect(mockRemoveItemImage).not.toHaveBeenCalled();
+  });
+
+  test('concurrent calls share a single login', async () => {
+    mockGetItems.mockResolvedValue({ purchase: [], recently: [] });
+    const bc = new BringClient();
+
+    await Promise.all([bc.getItems('l1'), bc.getItems('l2'), bc.saveItem('l1', 'Eggs', null)]);
+
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed login can be retried', async () => {
+    mockLogin.mockRejectedValueOnce(new Error('Cannot Login: bad password'));
+    mockGetItems.mockResolvedValue({ purchase: [], recently: [] });
+    const bc = new BringClient();
+
+    await expect(bc.getItems('l1')).rejects.toThrow('bad password');
+    await bc.getItems('l1');
+
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+  });
+
+  test('batch failures report which items were applied and which were not attempted', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({ ok: true, status: 204, text: () => Promise.resolve('') })
+      .mockResolvedValueOnce({ ok: false, status: 500, text: () => Promise.resolve('boom') });
+    const bc = new BringClient();
+
+    await expect(bc.saveItemBatch('listB', [{ itemName: 'A' }, { itemName: 'B' }, { itemName: 'C' }])).rejects.toThrow(
+      'Failed on "B" (2 of 3): Bring! API PUT /v2/bringlists/listB failed (500): boom. ' +
+        'Already applied: ["A"]. Not attempted: ["C"].',
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('deleteMultipleItemsFromList reports partial progress on failure', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 401, text: () => Promise.resolve('') });
+    const bc = new BringClient();
+
+    await expect(bc.deleteMultipleItemsFromList('listC', ['x', 'y'])).rejects.toThrow(
+      'Already applied: []. Not attempted: ["y"].',
+    );
   });
 });

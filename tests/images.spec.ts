@@ -1,5 +1,7 @@
-import { itemImageDataParam } from '../src/schemaShared';
+import { itemImageDataParam, itemUuidParam } from '../src/schemaShared';
 import { getTool, loadServer, mockRemoveItemImage, mockSaveItemImage, mockTools } from './helpers';
+
+const ITEM_UUID = '3f2b8c1e-9a4d-4e6b-8c2a-1d5e7f9a0b3c';
 
 describe('image tools', () => {
   let consoleErrorSpy: jest.SpyInstance;
@@ -19,6 +21,13 @@ describe('image tools', () => {
     expect(itemImageDataParam.imageData.safeParse('A'.repeat(6_990_512)).success).toBe(false);
   });
 
+  it('only accepts a UUID as the image item id', () => {
+    expect(itemUuidParam.itemId.safeParse(ITEM_UUID).success).toBe(true);
+    for (const bad of ['Milk', '../../bringusers/abc', `${ITEM_UUID}/../x`, `${ITEM_UUID}?x=1`, '']) {
+      expect(itemUuidParam.itemId.safeParse(bad).success).toBe(false);
+    }
+  });
+
   it('registers both mutations with complete metadata', () => {
     expect(getTool('saveItemImage')).toMatchObject({
       title: 'Save Shopping Item Image',
@@ -36,14 +45,14 @@ describe('image tools', () => {
     mockSaveItemImage.mockResolvedValue({ imageUrl: 'https://example.test/image.jpg' });
 
     const result = await getTool('saveItemImage')!.callback({
-      itemId: 'item-img',
+      itemId: ITEM_UUID,
       imageData: 'aW1hZ2U=',
     });
 
-    expect(mockSaveItemImage).toHaveBeenCalledWith('item-img', 'aW1hZ2U=');
+    expect(mockSaveItemImage).toHaveBeenCalledWith(ITEM_UUID, 'aW1hZ2U=');
     expect(result.structuredContent).toEqual({
       success: true,
-      itemId: 'item-img',
+      itemId: ITEM_UUID,
       imageUrl: 'https://example.test/image.jpg',
     });
   });
@@ -51,17 +60,17 @@ describe('image tools', () => {
   it('returns a normalized result when removing an image', async () => {
     mockRemoveItemImage.mockResolvedValue('');
 
-    const result = await getTool('removeItemImage')!.callback({ itemId: 'item-img' });
+    const result = await getTool('removeItemImage')!.callback({ itemId: ITEM_UUID });
 
-    expect(mockRemoveItemImage).toHaveBeenCalledWith('item-img');
-    expect(result.structuredContent).toEqual({ success: true, itemId: 'item-img' });
+    expect(mockRemoveItemImage).toHaveBeenCalledWith(ITEM_UUID);
+    expect(result.structuredContent).toEqual({ success: true, itemId: ITEM_UUID });
   });
 
   it('marks image API failures as MCP errors', async () => {
     mockSaveItemImage.mockRejectedValue(new Error('Could not save image'));
 
     const result = await getTool('saveItemImage')!.callback({
-      itemId: 'item-img',
+      itemId: ITEM_UUID,
       imageData: 'aW1hZ2U=',
     });
 

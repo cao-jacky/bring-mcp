@@ -1,9 +1,57 @@
 import Bring from 'bring-shopping';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FALLBACK_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
+
+/** bring-shopping puts this value into a URL path unescaped, so only a UUID is safe. */
+function assertUuid(value: string, label: string): void {
+  if (!UUID_PATTERN.test(value)) {
+    throw new Error(`Invalid ${label}: expected a UUID.`);
+  }
+}
+
+/** Reads the `exp` claim of a JWT. Returns undefined if the token is not a decodable JWT. */
+function readTokenExpiry(token: unknown): Date | undefined {
+  if (typeof token !== 'string') return undefined;
+  const payload = token.split('.')[1];
+  if (!payload) return undefined;
+  try {
+    const { exp } = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { exp?: unknown };
+    return typeof exp === 'number' ? new Date(exp * 1000) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Runs `fn` for each item in order. Bring! has no transactional batch endpoint,
+ * so if one step fails the earlier ones have already been applied. The error
+ * says exactly which items went through and which were never attempted, so the
+ * caller (usually a model) can report or retry accurately.
+ */
+async function runEach<T>(items: T[], describe: (item: T) => string, fn: (item: T) => Promise<string>) {
+  const results: string[] = [];
+  for (const [index, item] of items.entries()) {
+    try {
+      results.push(await fn(item));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const applied = items.slice(0, index).map(describe);
+      const notAttempted = items.slice(index + 1).map(describe);
+      throw new Error(
+        `Failed on ${JSON.stringify(describe(item))} (${index + 1} of ${items.length}): ${reason}. ` +
+          `Already applied: ${JSON.stringify(applied)}. Not attempted: ${JSON.stringify(notAttempted)}.`,
+      );
+    }
+  }
+  return results;
+}
+
 export class BringClient {
   private bring: Bring;
   private isLoggedIn = false;
   private tokenExpiresAt: Date | undefined;
+  private loginInFlight: Promise<void> | undefined;
 
   constructor(
     email = process.env.BRING_EMAIL ?? process.env.MAIL,
@@ -19,9 +67,12 @@ export class BringClient {
     try {
       await this.bring.login();
       this.isLoggedIn = true;
-      const bearerToken = this.bring['bearerToken'] as string;
-      const payload = JSON.parse(Buffer.from(bearerToken.split('.')[1], 'base64').toString());
-      this.tokenExpiresAt = new Date((payload.exp - 10000) * 1000);
+      // Renew well before the real expiry. If the token is not a decodable JWT,
+      // assume a short lifetime instead of failing a login that succeeded.
+      const expiry = readTokenExpiry(this.bring['bearerToken']);
+      this.tokenExpiresAt = expiry
+        ? new Date(expiry.getTime() - 10_000 * 1000)
+        : new Date(Date.now() + FALLBACK_TOKEN_LIFETIME_MS);
     } catch (error) {
       this.isLoggedIn = false; // Ensure isLoggedIn is false if login fails
       throw error;
@@ -29,9 +80,14 @@ export class BringClient {
   }
 
   private async ensureLoggedIn() {
-    if (!this.isLoggedIn || !this.tokenExpiresAt || Date.now() > this.tokenExpiresAt?.getTime()) {
-      await this._login();
+    if (this.isLoggedIn && this.tokenExpiresAt && Date.now() <= this.tokenExpiresAt.getTime()) {
+      return;
     }
+    // Share one login between concurrent tool calls instead of starting several.
+    this.loginInFlight ??= this._login().finally(() => {
+      this.loginInFlight = undefined;
+    });
+    await this.loginInFlight;
   }
 
   async loadLists() {
@@ -141,6 +197,7 @@ export class BringClient {
    * @returns A promise that resolves when the image has been saved.
    */
   async saveItemImage(itemUuid: string, imageData: string): Promise<unknown> {
+    assertUuid(itemUuid, 'item UUID');
     await this.ensureLoggedIn();
     return this.bring.saveItemImage(itemUuid, { imageData });
   }
@@ -151,6 +208,7 @@ export class BringClient {
    * @returns A promise that resolves when the image has been removed.
    */
   async removeItemImage(itemUuid: string): Promise<unknown> {
+    assertUuid(itemUuid, 'item UUID');
     await this.ensureLoggedIn();
     return this.bring.removeItemImage(itemUuid);
   }
@@ -178,24 +236,21 @@ export class BringClient {
 
   async saveItemBatch(listUuid: string, items: { itemName: string; specification?: string | null }[]) {
     await this.ensureLoggedIn();
-    const results = [];
-    for (const item of items) {
-      const result = await this.saveItem(listUuid, item.itemName, item.specification || '');
-      results.push(result);
-    }
-    return results;
+    return runEach(
+      items,
+      (item) => item.itemName,
+      (item) => this.saveItem(listUuid, item.itemName, item.specification || ''),
+    );
   }
 
   async deleteMultipleItemsFromList(listUuid: string, itemNames: string[]) {
     await this.ensureLoggedIn();
-    const results = [];
-    for (const itemName of itemNames) {
-      // Assuming itemId is the same as itemName for removal,
-      // consistent with how getItems structures it and how removeItem is likely used.
-      const result = await this.removeItem(listUuid, itemName);
-      results.push(result);
-    }
-    return results;
+    // itemId is the item name for removal, consistent with how getItems structures it.
+    return runEach(
+      itemNames,
+      (itemName) => itemName,
+      (itemName) => this.removeItem(listUuid, itemName),
+    );
   }
 }
 

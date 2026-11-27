@@ -10,6 +10,20 @@ export const itemIdParam = {
   itemId: z.string().min(1, { message: 'Item ID cannot be empty' }),
 };
 
+/**
+ * Item images are addressed by the item's UUID (the `uuid` field returned by
+ * getItemsDetails), and bring-shopping interpolates it into the request path
+ * unescaped. Accepting any string would let `../` or `?` steer an
+ * authenticated PUT/DELETE to a different api.getbring.com endpoint, so this
+ * must stay a strict UUID.
+ */
+export const itemUuidParam = {
+  itemId: z
+    .string()
+    .uuid({ message: 'Invalid item UUID' })
+    .describe('UUID of the item (the "uuid" field returned by getItemsDetails), not the item name.'),
+};
+
 export const itemNameParam = {
   itemName: z.string().min(1, { message: 'Item name cannot be empty' }),
 };
