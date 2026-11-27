@@ -32,7 +32,8 @@ export function registerItemTools(server: McpServer, bc: BringService) {
     bc,
     name: 'getItems',
     title: 'Get Shopping List Items',
-    description: 'Get all items from a specific shopping list.',
+    description:
+      'Get all items from a specific shopping list. Catalog item names are translated to the configured language (English by default). Pass itemId, not name, to removeItem and moveToRecentList.',
     inputSchema: getItemsParams,
     outputSchema: getItemsOutputSchema,
     actionFn: async (args, bc) => getItemsOutputSchema.parse(await bc.getItems(args.listUuid)),
@@ -62,7 +63,7 @@ export function registerItemTools(server: McpServer, bc: BringService) {
     name: 'saveItem',
     title: 'Add or Update Shopping Item',
     description:
-      'Save an item to a shopping list. Use the "specification" parameter to add details like quantity or type (e.g., itemName: "Milk", specification: "2 liters").',
+      'Save an item to a shopping list. Use the item\'s plain name in the configured language (English by default); names that match the Bring! catalog are added as the catalog item. Use the "specification" parameter to add details like quantity or type (e.g., itemName: "Milk", specification: "2 liters").',
     inputSchema: z.object({ ...listUuidParam, ...itemNameParam, ...itemSpecificationParam }),
     outputSchema: saveItemOutputSchema,
     actionFn: async (args, bc) => {
@@ -196,7 +197,7 @@ export function registerItemTools(server: McpServer, bc: BringService) {
     bc,
     name: 'deleteMultipleItemsFromList',
     title: 'Delete Multiple Shopping Items',
-    description: 'Delete multiple items from a specific shopping list by their names.',
+    description: 'Delete multiple items from a specific shopping list by their names, as returned by getItems.',
     inputSchema: deleteMultipleItemsParams,
     outputSchema: deleteMultipleItemsOutputSchema,
     actionFn: async (args, bc) => {

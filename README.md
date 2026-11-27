@@ -74,6 +74,8 @@ In HTTP mode the server:
 
 The same works from a shell with a `.env` file (see `.env.example`): `docker compose up -d --build`.
 
+Optionally set `BRING_LOCALE` (see [Item language](#-item-language)).
+
 ### Register with Hermes Agent
 
 Add to `~/.hermes/config.yaml`:
@@ -98,6 +100,18 @@ MCP_TRANSPORT=http MCP_AUTH_TOKEN=$(openssl rand -hex 32) node build/src/index.j
 ```
 
 `MCP_HTTP_HOST` defaults to `127.0.0.1` and `MCP_HTTP_PORT` to `3000`.
+
+---
+
+## 🌍 Item language
+
+Bring! stores catalog items under German names (`Milch`, `Äpfel`) and its apps translate them on screen. This server does the same, using Bring!'s own public translation files:
+
+- `getItems` returns names in the configured language (`Milk`, `Apples`). Custom items you typed yourself are returned as typed.
+- `saveItem`, `saveItemBatch` and `deleteMultipleItemsFromList` accept names in that language. A name that matches the catalog is stored as the catalog item, so it gets its icon and section in the app and shows correctly for list members using other languages.
+- `itemId` in `getItems` results is always the stored key; pass it to `removeItem` and `moveToRecentList`.
+
+Set `BRING_LOCALE` to choose the language. The default is `en-US`. Other examples: `en-GB`, `de-DE`, `fr-FR`. Set it to `none` to get the raw stored names. If the translation file cannot be loaded, names pass through untranslated.
 
 ---
 

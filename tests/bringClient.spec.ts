@@ -187,3 +187,74 @@ describe('BringClient functionality', () => {
     );
   });
 });
+
+describe('BringClient item translation', () => {
+  const EN = { Milch: 'Milk', Nudeln: 'Pasta', Pasta: 'Noodles' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.BRING_EMAIL = 'test@example.com';
+    process.env.BRING_PASSWORD = 'pw';
+    delete process.env.BRING_LOCALE;
+    sentBodies = [];
+    global.fetch = jest.fn().mockImplementation((_url: string, init: { body?: string }) => {
+      sentBodies.push(String(init?.body ?? ''));
+      return Promise.resolve({ ok: true, status: 204, text: () => Promise.resolve('') });
+    }) as unknown as typeof fetch;
+    mockLoadTranslations.mockResolvedValue(EN);
+  });
+
+  afterEach(() => mockLoadTranslations.mockReset());
+
+  test('getItems returns English names and keeps the stored key as itemId', async () => {
+    mockGetItems.mockResolvedValue({
+      purchase: [
+        { name: 'Milch', specification: '1L' },
+        { name: 'Oat milk', specification: '' },
+      ],
+      recently: [{ name: 'Pasta', specification: '' }],
+    });
+
+    const result = await new BringClient().getItems('list1');
+
+    expect(mockLoadTranslations).toHaveBeenCalledWith('en-US');
+    expect(result.purchase).toEqual([
+      { name: 'Milk', specification: '1L', itemId: 'Milch' },
+      { name: 'Oat milk', specification: '', itemId: 'Oat milk' },
+    ]);
+    expect(result.recently).toEqual([{ name: 'Noodles', specification: '', itemId: 'Pasta' }]);
+  });
+
+  test('writes map English names to catalog keys', async () => {
+    const bc = new BringClient();
+
+    await bc.saveItem('l', 'milk', '2 L');
+    await bc.saveItem('l', 'Oat milk', null);
+    await bc.removeItem('l', 'Pasta');
+    await bc.moveToRecentList('l', 'Milk');
+    await bc.deleteMultipleItemsFromList('l', ['Pasta']);
+
+    const fields = sentBodies.map((b) => new URLSearchParams(b));
+    expect(fields[0].get('purchase')).toBe('Milch');
+    expect(fields[0].get('specification')).toBe('2 L');
+    expect(fields[1].get('purchase')).toBe('Oat milk');
+    expect(fields[2].get('remove')).toBe('Pasta'); // an exact itemId is never re-mapped
+    expect(fields[3].get('recently')).toBe('Milch');
+    expect(fields[4].get('remove')).toBe('Nudeln'); // a name the user sees as "Pasta"
+  });
+
+  test('BRING_LOCALE picks the language or turns translation off', async () => {
+    // getItems reshapes the response in place, so hand out a fresh one per call.
+    mockGetItems.mockImplementation(async () => ({ purchase: [{ name: 'Milch', specification: '' }], recently: [] }));
+
+    process.env.BRING_LOCALE = 'fr-FR';
+    await new BringClient().getItems('l');
+    expect(mockLoadTranslations).toHaveBeenLastCalledWith('fr-FR');
+
+    mockLoadTranslations.mockClear();
+    process.env.BRING_LOCALE = 'none';
+    const result = await new BringClient().getItems('l');
+    expect(mockLoadTranslations).not.toHaveBeenCalled();
+    expect(result.purchase[0].name).toBe('Milch');
+  });
+});

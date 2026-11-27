@@ -11,9 +11,11 @@ export const loadListsOutputSchema = z.object({
 });
 
 export const shoppingItemSchema = z.object({
-  name: z.string(),
+  name: z.string().describe('Display name, translated to the configured language for catalog items.'),
   specification: z.string().nullable(),
-  itemId: z.string().describe('Identifier accepted by item mutation tools.'),
+  itemId: z
+    .string()
+    .describe("Bring!'s stored key for the item (German for catalog items). Pass this to item mutation tools."),
 });
 
 export const getItemsOutputSchema = z.object({

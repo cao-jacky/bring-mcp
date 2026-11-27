@@ -1,4 +1,5 @@
 import Bring from 'bring-shopping';
+import { ItemTranslator, resolveItemLocale } from './itemTranslator.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FALLBACK_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
@@ -52,15 +53,19 @@ export class BringClient {
   private isLoggedIn = false;
   private tokenExpiresAt: Date | undefined;
   private loginInFlight: Promise<void> | undefined;
+  private readonly translator: ItemTranslator;
 
   constructor(
     email = process.env.BRING_EMAIL ?? process.env.MAIL,
     password = process.env.BRING_PASSWORD ?? process.env.PW,
+    locale: string | null = resolveItemLocale(process.env.BRING_LOCALE),
   ) {
     if (!email || !password) {
       throw new Error('Missing BRING_EMAIL or BRING_PASSWORD environment variables.');
     }
     this.bring = new Bring({ mail: email, password });
+    // The translation files are public and need no login.
+    this.translator = new ItemTranslator(locale, (target) => this.bring.loadTranslations(target));
   }
 
   private async _login() {
@@ -106,27 +111,31 @@ export class BringClient {
       // Add other potential properties if known
     }
 
-    // Helper function to add itemId to items in an array
-    const addItemIdToItems = (items: BringItem[]): BringItem[] => {
-      if (Array.isArray(items)) {
-        return items.map((item) => ({
+    // itemId keeps Bring!'s stored key (German for catalog items), which is what
+    // the mutation endpoints need; name is translated for display.
+    const addItemIdToItems = async (items: BringItem[]): Promise<BringItem[]> => {
+      if (!Array.isArray(items)) return items;
+      return Promise.all(
+        items.map(async (item) => ({
           ...item,
-          itemId: item.name, // Set itemId to be the same as name
-        }));
-      }
-      return items; // Return original if not an array
+          name: await this.translator.toLocal(item.name),
+          itemId: item.name,
+        })),
+      );
     };
 
-    // Add itemId to items in purchase and recently arrays
     if (listDetails && typeof listDetails === 'object') {
       // The bring.getItems() response type might not exactly match BringItem initially (e.g. missing itemId)
       // So, we cast to unknown first, then to BringItem[] for the transformation.
-      // This acknowledges that we are intentionally reshaping the data.
       if (listDetails.purchase) {
-        listDetails.purchase = addItemIdToItems(listDetails.purchase as unknown as BringItem[]);
+        listDetails.purchase = (await addItemIdToItems(
+          listDetails.purchase as unknown as BringItem[],
+        )) as unknown as typeof listDetails.purchase;
       }
       if (listDetails.recently) {
-        listDetails.recently = addItemIdToItems(listDetails.recently as unknown as BringItem[]);
+        listDetails.recently = (await addItemIdToItems(
+          listDetails.recently as unknown as BringItem[],
+        )) as unknown as typeof listDetails.recently;
       }
     }
 
@@ -181,13 +190,14 @@ export class BringClient {
   }
 
   async saveItem(listUuid: string, itemName: string, specification: string | null | undefined) {
-    return this.legacyListMutation(listUuid, { purchase: itemName, specification: specification || '' });
+    const key = await this.translator.keyFromName(itemName);
+    return this.legacyListMutation(listUuid, { purchase: key, specification: specification || '' });
   }
   async removeItem(listUuid: string, itemId: string) {
-    return this.legacyListMutation(listUuid, { remove: itemId });
+    return this.legacyListMutation(listUuid, { remove: await this.translator.keyFromId(itemId) });
   }
   async moveToRecentList(listUuid: string, itemId: string) {
-    return this.legacyListMutation(listUuid, { recently: itemId });
+    return this.legacyListMutation(listUuid, { recently: await this.translator.keyFromId(itemId) });
   }
 
   /**
@@ -245,11 +255,11 @@ export class BringClient {
 
   async deleteMultipleItemsFromList(listUuid: string, itemNames: string[]) {
     await this.ensureLoggedIn();
-    // itemId is the item name for removal, consistent with how getItems structures it.
+    // These are names as the user sees them (e.g. English), so match by name first.
     return runEach(
       itemNames,
       (itemName) => itemName,
-      (itemName) => this.removeItem(listUuid, itemName),
+      async (itemName) => this.legacyListMutation(listUuid, { remove: await this.translator.keyFromName(itemName) }),
     );
   }
 }
